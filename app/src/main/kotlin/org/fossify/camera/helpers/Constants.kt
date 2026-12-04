@@ -36,7 +36,7 @@ const val PHOTO_ENHANCEMENT_MODE = "photo_enhancement_mode"
 const val ENHANCEMENT_OFF = -1
 const val ENHANCEMENT_NIGHT_FUSION = 100
 
-const val FUSION_FRAME_COUNT = 4
+const val FUSION_FRAME_COUNT = 3
 const val MIN_FUSION_FRAMES = 2
 const val FUSION_MAX_WORKING_PIXELS = 6000000
 
