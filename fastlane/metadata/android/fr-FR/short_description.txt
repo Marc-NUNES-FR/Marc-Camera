@@ -1,1 +1,1 @@
-Application photo open source légère, rapide, facile et sécurisée
+Une caméra libre et privée avec niveau à bulle et lecteur QR / codes-barres
