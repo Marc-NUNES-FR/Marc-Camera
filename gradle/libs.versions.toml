@@ -15,7 +15,7 @@ commons = "7.1.3"
 #Quickie
 quickie = "1.18.1"
 
-gradlePlugins-agp = "9.5.1"
+gradlePlugins-agp = "9.5.3"
 #desugar
 desugaring = "2.1.5"
 #build
