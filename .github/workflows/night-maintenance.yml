@@ -1,0 +1,84 @@
+name: Night maintenance
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+    inputs:
+      skip_build:
+        description: "Ne pas lancer Build APK"
+        type: boolean
+        default: false
+
+permissions:
+  actions: write
+
+jobs:
+  launch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Trigger nightly workflows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "Lancement des tâches de nuit (2h00 UTC = 3h00 Paris en hiver)."
+
+          if [ "${{ inputs.skip_build || 'false' }}" != "true" ]; then
+            gh workflow run build-apk.yml --repo "$GITHUB_REPOSITORY" --ref main
+            echo "Build APK : lancé"
+          else
+            echo "Build APK : ignoré (skip_build)"
+          fi
+
+          gh workflow run crowdin-sync.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f upload_sources=false -f upload_translations=true \
+            -f reset_crowdin_file=false -f unapprove_all=false -f approve_imported=false
+          echo "Crowdin Sync (valeurs par défaut) : lancé"
+
+          gh workflow run cleanup-workflow-runs.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f keep_count=2 -f dry_run=false
+          echo "Clean workflow runs (garder 2 par workflow) : lancé"
+
+          gh workflow run cleanup-merged-pr-branches.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f dry_run=false
+          echo "Clean merged PR branches : lancé"
+
+          echo "Toutes les tâches sont parties. Elles tournent en parallèle."
+
+  report:
+    needs: launch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Wait and report conclusions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          workflows="build-apk.yml crowdin-sync.yml cleanup-workflow-runs.yml cleanup-merged-pr-branches.yml"
+          deadline=$(( $(date +%s) + 45 * 60 ))
+
+          while [ "$(date +%s)" -lt "$deadline" ]; do
+            pending=0
+            summary=""
+            for wf in $workflows; do
+              read -r status conclusion <<< "$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$wf" --limit 1 \
+                --json status,conclusion --jq '.[0] | .status + " " + (.conclusion // "-")')"
+              if [ "$status" != "completed" ]; then
+                pending=$((pending + 1))
+                summary="$summary\n  $wf : en cours"
+              else
+                summary="$summary\n  $wf : $conclusion"
+              fi
+            done
+            echo -e "État :$summary"
+            if [ "$pending" = "0" ]; then
+              echo -e "Résultat final :$summary"
+              exit 0
+            fi
+            sleep 60
+          done
+          echo "Délai dépassé, certaines tâches tournent encore."
+          exit 0

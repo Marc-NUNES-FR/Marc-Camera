@@ -1,0 +1,62 @@
+name: Clean workflow runs
+
+on:
+  workflow_dispatch:
+    inputs:
+      keep_count:
+        description: "Nombre de runs à conserver par workflow (ex : 2)"
+        required: false
+        default: "2"
+      dry_run:
+        description: "Mode essai : liste sans supprimer"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  actions: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Delete old workflow runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          keep="${{ inputs.keep_count }}"
+          dry_run="${{ inputs.dry_run }}"
+          echo "On garde les $keep dernier(s) run(s) de chaque workflow."
+
+          gh run list --repo "$GITHUB_REPOSITORY" --limit 1000 --status completed \
+            --json databaseId,workflowName,createdAt > /tmp/runs.json
+
+          jq -r --arg keep "$keep" \
+            'group_by(.workflowName)[] | "\(.[0].workflowName) : \(length) run(s), \((.[($keep | tonumber):] | length)) a supprimer"' \
+            /tmp/runs.json | sort
+
+          ids=$(jq -r --arg keep "$keep" \
+            'group_by(.workflowName)[] | .[($keep | tonumber):][].databaseId' /tmp/runs.json)
+          [ -z "$ids" ] && { echo "Rien a supprimer."; exit 0; }
+
+          total=$(printf '%s\n' "$ids" | wc -l)
+          echo "$total run(s) a supprimer"
+
+          deleted=0
+          failed=0
+          for id in $ids; do
+            if [ "$dry_run" = "true" ]; then
+              echo "[dry-run] run $id garde"
+              continue
+            fi
+            if gh run delete "$id" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              deleted=$((deleted + 1))
+            else
+              echo "Echec pour le run $id"
+              failed=$((failed + 1))
+            fi
+          done
+          echo "Supprimes : $deleted — Echecs : $failed"

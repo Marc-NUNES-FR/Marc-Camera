@@ -1,0 +1,119 @@
+name: Crowdin Unapprove
+
+on:
+  workflow_dispatch:
+
+jobs:
+  unapprove:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Install Crowdin CLI
+        run: |
+          curl -sSL https://github.com/crowdin/crowdin-cli/releases/latest/download/crowdin-linux-x64 -o /opt/crowdin
+          chmod +x /opt/crowdin
+          echo /opt >> "$GITHUB_PATH"
+
+      - name: Remove all approvals
+        env:
+          CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}
+        run: |
+          set -euo pipefail
+          project_id=$(grep -oP '^project_id:\s*\K\d+' crowdin.yml)
+          api="https://api.crowdin.com/api/v2/projects/$project_id"
+          auth="Authorization: Bearer $CROWDIN_PERSONAL_TOKEN"
+
+          get_json() {
+            local url="$1" out="$2" code try
+            for try in 1 2 3; do
+              code=$(curl -sS -o "$out" -w '%{http_code}' -H "$auth" "$url")
+              if [ "$code" = "200" ]; then return 0; fi
+              echo "GET $url : HTTP $code (essai $try/3)"
+              head -c 300 "$out" || true
+              echo
+              case "$code" in
+                429|5??) sleep 5 ;;
+                *) return 1 ;;
+              esac
+            done
+            return 1
+          }
+
+          delete_url() {
+            local url="$1" code
+            for try in 1 2; do
+              code=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE -H "$auth" "$url")
+              [ "$code" = "429" ] || { echo "$code"; return; }
+              sleep 5
+            done
+            echo "$code"
+          }
+
+          if ! get_json "$api/files?limit=200" /tmp/files.json; then
+            echo "Impossible de lister les fichiers"
+            exit 1
+          fi
+          file_ids=$(jq -r '.data[]?.data.id // empty' /tmp/files.json)
+
+          for fid in $file_ids; do
+            code=$(delete_url "$api/approvals?fileId=$fid")
+            echo "File $fid bulk delete approvals: HTTP $code"
+            if [ "$code" != "204" ]; then
+              curl -sS -H "$auth" "$api/files/$fid" | jq -r '.data.name // empty' || true
+            fi
+          done
+
+          failed=0
+          langs=""
+          if get_json "$api" /tmp/project.json; then
+            langs=$(jq -r 'if .data.targetLanguageIds then .data.targetLanguageIds[]
+                           elif .data.targetLanguages then .data.targetLanguages[] | (.languageId // .id // empty)
+                           else empty end' /tmp/project.json | sort -u)
+          fi
+
+          if [ -n "$langs" ]; then
+            for lang in $langs; do
+              while :; do
+                if ! get_json "$api/approvals?languageId=$lang&limit=500" /tmp/approvals.json; then
+                  failed=$((failed + 1))
+                  break
+                fi
+                ids=$(jq -r '.data[]?.data.id // empty' /tmp/approvals.json)
+                [ -z "$ids" ] && break
+                for id in $ids; do
+                  delete_url "$api/approvals/$id" >/dev/null
+                  sleep 0.05
+                done
+              done
+              echo "Lang $lang: done"
+            done
+          else
+            echo "Langues indisponibles : balayage par chaine (stringId)"
+            for fid in $file_ids; do
+              if ! get_json "$api/strings?fileId=$fid&limit=500" /tmp/strings.json; then
+                failed=$((failed + 1))
+                continue
+              fi
+              sids=$(jq -r '.data[]?.data.id // empty' /tmp/strings.json)
+              for sid in $sids; do
+                delete_url "$api/approvals?stringId=$sid" >/dev/null
+                sleep 0.05
+              done
+              echo "File $fid: $(echo "$sids" | wc -l) string(s) swept"
+            done
+          fi
+
+          if [ "$failed" -ne 0 ]; then
+            echo "$failed element(s) failed"
+            exit 1
+          fi
+          echo "All approvals removed"
+
+      - name: Status after unapprove
+        env:
+          CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}
+        run: crowdin status --branch main --no-progress

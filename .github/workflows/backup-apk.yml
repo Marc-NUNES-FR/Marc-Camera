@@ -1,0 +1,69 @@
+name: Night backup APK
+
+on:
+  schedule:
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Grant execute permission to Gradle wrapper
+        run: chmod +x ./gradlew
+
+      - name: Build debug APK
+        run: ./gradlew --no-daemon --stacktrace assembleDebug
+
+      - name: Store APK in backup branch (keep last 2)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          keep=2
+          date_tag=$(date +%Y-%m-%d)
+          apk_path=$(ls -t app/build/outputs/apk/debug/*.apk | head -1)
+          echo "APK à sauvegarder : $apk_path"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          rm -rf /tmp/backup-ws
+          if git ls-remote --exit-code --heads origin backup > /dev/null 2>&1; then
+            git fetch origin backup
+            git worktree add -B backup /tmp/backup-ws origin/backup
+          else
+            git worktree add --orphan -b backup /tmp/backup-ws
+            echo "Branche backup créée (première sauvegarde)."
+          fi
+
+          cd /tmp/backup-ws
+          mkdir -p backups
+          cp "$OLDPWD/$apk_path" "backups/Camera-debug-$date_tag.apk"
+          ls backups/*.apk | sort -r | tail -n +$((keep + 1)) | xargs -r rm -f
+          echo "Contenu de la branche backup :"
+          ls -lh backups/
+
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Rien de nouveau à sauvegarder."
+            exit 0
+          fi
+          git commit -m "Backup APK $date_tag"
+          git push origin backup
+          echo "Sauvegarde poussée sur la branche backup."

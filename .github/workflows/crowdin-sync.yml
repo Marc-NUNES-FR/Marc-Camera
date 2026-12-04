@@ -1,0 +1,199 @@
+name: Crowdin Sync
+
+on:
+  workflow_dispatch:
+
+    inputs:
+      upload_sources:
+        description: 'Uploader aussi la source (values/strings.xml) vers Crowdin'
+        type: boolean
+        default: false
+      upload_translations:
+        description: 'Uploader les traductions du repo vers Crowdin'
+        type: boolean
+        default: true
+      reset_crowdin_file:
+        description: 'DANGER : supprimer strings.xml dans Crowdin (purge toutes les traductions) avant réimport'
+        type: boolean
+        default: false
+      unapprove_all:
+        description: 'Tout remettre à relire : retirer les approbations Crowdin avant upload (relecture 100% manuelle)'
+        type: boolean
+        default: false
+      approve_imported:
+        description: 'Marquer direct comme relu : auto-approuver les traductions importées par ce sync'
+        type: boolean
+        default: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Install Crowdin CLI
+        run: |
+          curl -sSL https://github.com/crowdin/crowdin-cli/releases/latest/download/crowdin-linux-x64 -o /opt/crowdin
+          chmod +x /opt/crowdin
+          echo /opt >> "$GITHUB_PATH"
+
+      - name: Status before sync
+        env:
+          CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}
+        run: crowdin status --branch main --no-progress
+
+      - name: List Crowdin files
+        env:
+          CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}
+        run: |
+          project_id=$(grep -oP '^project_id:\s*\K\d+' crowdin.yml)
+          curl -sS -H "Authorization: Bearer $CROWDIN_PERSONAL_TOKEN" \
+            "https://api.crowdin.com/api/v2/projects/$project_id/files?limit=200" \
+            | jq -r '.data[] | "\(.data.id)\t\(.data.directoryId // "-")\t\(.data.path)"'
+
+      - name: Reset Crowdin files
+        if: ${{ inputs.reset_crowdin_file }}
+        env:
+          CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}
+        run: |
+          project_id=$(grep -oP '^project_id:\s*\K\d+' crowdin.yml)
+          file_ids=$(curl -sS -H "Authorization: Bearer $CROWDIN_PERSONAL_TOKEN" \
+            "https://api.crowdin.com/api/v2/projects/$project_id/files?limit=200" \
+            | jq -r '.data[] | select(.data.path | endswith("app/src/main/res/values/strings.xml")) | .data.id')
+          for id in $file_ids; do
+            code=$(curl -sS -o /tmp/delete-out.txt -w "%{http_code}" -X DELETE \
+              -H "Authorization: Bearer $CROWDIN_PERSONAL_TOKEN" \
+              "https://api.crowdin.com/api/v2/projects/$project_id/files/$id")
+            echo "Deleted file $id (HTTP $code)"
+          done
+          branch_id=$(curl -sS -H "Authorization: Bearer $CROWDIN_PERSONAL_TOKEN" \
+            "https://api.crowdin.com/api/v2/projects/$project_id/branches?limit=200" \
+            | jq -r '.data[] | select(.data.name=="l10n_main") | .data.id' | head -1)
+          if [ -n "$branch_id" ]; then
+            code=$(curl -sS -o /tmp/branch-out.txt -w "%{http_code}" -X DELETE \
+              -H "Authorization: Bearer $CROWDIN_PERSONAL_TOKEN" \
+              "https://api.crowdin.com/api/v2/projects/$project_id/branches/$branch_id")
+            echo "Deleted Crowdin branch l10n_main (HTTP $code)"
+          fi
+
+      - name: Unapprove all (remettre à relire)
+        if: ${{ inputs.unapprove_all }}
+        env:
+          CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}
+        run: |
+          set -euo pipefail
+          project_id=$(grep -oP '^project_id:\s*\K\d+' crowdin.yml)
+          api="https://api.crowdin.com/api/v2/projects/$project_id"
+          auth="Authorization: Bearer $CROWDIN_PERSONAL_TOKEN"
+
+          get_json() {
+            local url="$1" out="$2" code try
+            for try in 1 2 3; do
+              code=$(curl -sS -o "$out" -w '%{http_code}' -H "$auth" "$url")
+              if [ "$code" = "200" ]; then return 0; fi
+              echo "GET $url : HTTP $code (essai $try/3)"
+              head -c 300 "$out" || true
+              echo
+              case "$code" in
+                429|5??) sleep 5 ;;
+                *) return 1 ;;
+              esac
+            done
+            return 1
+          }
+
+          delete_url() {
+            local url="$1" code
+            for try in 1 2; do
+              code=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE -H "$auth" "$url")
+              [ "$code" = "429" ] || { echo "$code"; return; }
+              sleep 5
+            done
+            echo "$code"
+          }
+
+          if ! get_json "$api/files?limit=200" /tmp/files.json; then
+            echo "Impossible de lister les fichiers"
+            exit 1
+          fi
+          file_ids=$(jq -r '.data[]?.data.id // empty' /tmp/files.json)
+
+          for fid in $file_ids; do
+            code=$(delete_url "$api/approvals?fileId=$fid")
+            echo "File $fid bulk delete approvals: HTTP $code"
+            if [ "$code" != "204" ]; then
+              curl -sS -H "$auth" "$api/files/$fid" | jq -r '.data.name // empty' || true
+            fi
+          done
+
+          failed=0
+          langs=""
+          if get_json "$api" /tmp/project.json; then
+            langs=$(jq -r 'if .data.targetLanguageIds then .data.targetLanguageIds[]
+                           elif .data.targetLanguages then .data.targetLanguages[] | (.languageId // .id // empty)
+                           else empty end' /tmp/project.json | sort -u)
+          fi
+
+          if [ -n "$langs" ]; then
+            for lang in $langs; do
+              while :; do
+                if ! get_json "$api/approvals?languageId=$lang&limit=500" /tmp/approvals.json; then
+                  failed=$((failed + 1))
+                  break
+                fi
+                ids=$(jq -r '.data[]?.data.id // empty' /tmp/approvals.json)
+                [ -z "$ids" ] && break
+                for id in $ids; do
+                  delete_url "$api/approvals/$id" >/dev/null
+                  sleep 0.05
+                done
+              done
+              echo "Lang $lang: done"
+            done
+          else
+            echo "Langues indisponibles : balayage par chaine (stringId)"
+            for fid in $file_ids; do
+              if ! get_json "$api/strings?fileId=$fid&limit=500" /tmp/strings.json; then
+                failed=$((failed + 1))
+                continue
+              fi
+              sids=$(jq -r '.data[]?.data.id // empty' /tmp/strings.json)
+              for sid in $sids; do
+                delete_url "$api/approvals?stringId=$sid" >/dev/null
+                sleep 0.05
+              done
+              echo "File $fid: $(echo "$sids" | wc -l) string(s) swept"
+            done
+          fi
+
+          if [ "$failed" -ne 0 ]; then
+            echo "$failed element(s) failed"
+            exit 1
+          fi
+          echo "All approvals removed (tout est à relire)"
+
+      - name: Upload sources
+        if: ${{ inputs.upload_sources }}
+        env:
+          CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}
+        run: crowdin upload sources --branch main --no-progress
+
+      - name: Upload translations
+        if: ${{ inputs.upload_translations }}
+        env:
+          CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}
+        run: |
+          if [ "${{ inputs.approve_imported }}" = "true" ]; then
+            crowdin upload translations --branch main --import-eq-suggestions --auto-approve-imported --no-progress
+          else
+            crowdin upload translations --branch main --import-eq-suggestions --no-progress
+          fi
+
+      - name: Status after sync
+        env:
+          CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}
+        run: crowdin status --branch main --no-progress
