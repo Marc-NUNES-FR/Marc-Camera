@@ -1,1 +1,1 @@
-Lightweight open-source camera app for quick, easy, and secure photography
+Simple, private, open-source camera app for photos, videos and QR scanning
