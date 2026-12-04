@@ -1,1 +1,1 @@
-Application photo open source simple, privée, pour photos, vidéos et scan QR
+Une caméra libre et privée avec niveau à bulle et lecteur QR / codes-barres

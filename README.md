@@ -2,22 +2,42 @@
 
 <img alt="Logo" src="graphics/icon.webp" width="120" />
 
-Marc Camera is a simple, privacy-friendly camera app for taking photos and recording videos. It
-works fully offline, with no ads and no trackers, while keeping the features that matter: photo and
-video modes, zoom, front and rear cameras, QR and barcode scanning, and extensive customization of
-quality, save location, colors and themes.
+Marc Camera is a free, open-source camera app for Android, focused on privacy and simplicity. Capture photos and videos, keep your shots straight with the built-in gyroscope level, and scan QR codes and barcodes — without ads or tracking.
 
-**🔓 OPEN SOURCE, GPL-3.0:**  
-Marc Camera is based on [Fossify Camera](https://github.com/FossifyOrg/Camera), originally developed
-by the [Fossify](https://www.fossify.org) team, and remains free software under the
-[GPL-3.0](LICENSE) license. You can review the code on GitHub and contribute.
+## ✨ Features
 
-**🛠 OWN DEVELOPMENT:**  
-Beyond the Fossify base, Marc Camera adds its own improvements, such as QR and barcode scanning and
-experimental photo enhancements (CameraX Extensions and a multi-frame night fusion mode).
+- 📷 **Photo & video modes** powered by CameraX
+- 🧭 **Gyroscope level** with a MIUI-style HUD (cross + bubble bar, green shutter when level)
+- 🔍 **QR / barcode scanner** with result popup
+- ✨ **Enhancements**: device HDR / Night modes when available, plus a built-in multi-frame night fusion
+- 📐 **Quality selectors**: per-sensor photo resolutions, custom sizes, video quality and FPS
+- 🤳 Front camera support with optional mirroring
+- ⏱️ Auto-capture when the device is level
+- 🌓 Dark & light themes, Material Design
+- 🚫 No ads, no tracking, no internet permission
 
-➡️ Source code: https://github.com/Marc-NUNES-FR/Marc-Camera<br>
-➡️ Report an issue: https://github.com/Marc-NUNES-FR/Marc-Camera/issues
+## 📥 Download
+
+Grab the latest APK from the [Releases](https://github.com/Marc-NUNES-FR/Marc-Camera/releases) page, or build it yourself:
+
+```bash
+./gradlew assembleDebug
+```
+
+## 🛠️ Built with
+
+- [Kotlin](https://kotlinlang.org)
+- [CameraX](https://developer.android.com/camerax)
+- [Material Components](https://github.com/material-components/material-components-android)
+- [Fossify Commons](https://github.com/FossifyOrg/commons)
+
+## 🙏 Credits
+
+Marc Camera is based on [Fossify Camera](https://github.com/FossifyOrg/Camera), licensed under the GPL-3.0. Thanks to the Fossify team and all its contributors.
+
+## 📄 License
+
+Licensed under the [GNU General Public License v3.0](LICENSE).
 
 <div align="center">
 <img alt="App image" src="fastlane/metadata/android/en-US/images/phoneScreenshots/1_en-US.png" width="30%">

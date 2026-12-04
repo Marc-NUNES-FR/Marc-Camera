@@ -1,19 +1,20 @@
-# Contributing to Marc Camera
+# Contributing
 
-Thanks for your interest in contributing to Marc Camera, an open-source camera app based on
-[Fossify Camera](https://github.com/FossifyOrg/Camera) (GPL-3.0).
+Thanks for your interest in improving Marc Camera!
 
-### Reporting
-Please report bugs or suggest improvements by opening an issue at
-[github.com/Marc-NUNES-FR/Marc-Camera/issues](https://github.com/Marc-NUNES-FR/Marc-Camera/issues).
-Include your device model, Android version, the steps to reproduce the problem, and the expected
-behavior.
+## Reporting a bug
 
-### Contributing as a developer
-Fork the repository, create a dedicated branch for your change, and open a pull request. Keep the
-code style consistent with the existing codebase: Kotlin, CameraX, detekt with zero issues allowed
-(extract constants instead of magic numbers), and small, focused commits.
+Open an [issue](https://github.com/Marc-NUNES-FR/Marc-Camera/issues) and include:
 
-### Contributing as a non developer
-Translations are managed on Crowdin (project 950975). If you want to improve a translation, feel
-free to contribute there, or open an issue with your suggestion.
+- steps to reproduce
+- expected vs actual behavior
+- device model and Android version
+- a screenshot or screen recording if relevant
+
+## Contributing code
+
+Pull requests are welcome! Keep them small and focused: one feature or one fix per PR.
+
+## Translations
+
+Translations are managed on [Crowdin](https://fr.crowdin.com/project/marc-camera) — feel free to join in!

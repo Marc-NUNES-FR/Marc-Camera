@@ -1,18 +1,14 @@
-Marc Camera is your go-to app for capturing life’s moments with precision and privacy. Whether you’re snapping photos or recording videos, this fully customizable, privacy-respecting camera app is designed to meet your needs.<br><br>
-<b>📷 YOUR PRIVACY, OUR PRIORITY:</b><br>
-With the Marc Camera app, your data remains private. Enjoy a camera that works without internet access or intrusive permissions, ensuring your photos and videos stay secure.<br><br>
-<b>🚀 SEAMLESS PERFORMANCE:</b><br>
-Marc Camera provides a fluid and responsive interface. Switch between photo and video modes, adjust zoom, and toggle between front and rear cameras instantly. Capture moments with zero lag and experience smooth performance at all times.<br><br>
-<b>🔍 QR AND BARCODE SCANNING:</b><br>
-Scan QR codes and barcodes directly from the camera, with quick access to the content they contain.<br><br>
-<b>🖐 COMPLETE CUSTOMIZATION:</b><br>
-Personalize every aspect of your camera experience. Adjust the output quality, customize the save path, and set the resolution to suit your needs. You can even customize colors and themes to match your style.<br><br>
-<b>⚡ DYNAMIC CONTROLS:</b><br>
-Toggle settings with ease—control flash, aspect ratio, and zoom directly from the camera view. The app is designed for quick access, letting you capture moments efficiently, with intuitive controls.<br><br>
-<b>🖐 MATERIAL DESIGN:</b><br>
-Enjoy a sleek, user-friendly interface with material design and a dynamic theme that adapts to your preferences. Whether you're using the app during the day or at night, Marc Camera provides a smooth and intuitive experience.<br><br>
-<b>🌐 OPEN-SOURCE ASSURANCE:</b><br>
-Marc Camera is built on an open-source foundation. With our commitment to transparency, you can review the code on GitHub and be part of a community that values privacy and trust.<br><br>
-Marc Camera offers everything you need to capture moments effortlessly while respecting your privacy.<br><br>
-Marc Camera is based on Fossify Camera (https://www.github.com/FossifyOrg/Camera), licensed under GPL-3.0.<br>
-Source code: https://www.github.com/Marc-NUNES-FR/Marc-Camera
+Marc Camera is a free, open-source camera app for Android, focused on privacy and simplicity.<br><br>
+<b>📷 PHOTO & VIDEO:</b><br>
+Capture photos and record videos with a fluid, responsive interface powered by CameraX. Switch modes instantly and control flash, aspect ratio and zoom directly from the viewfinder.<br><br>
+<b>🧭 BUILT-IN LEVEL:</b><br>
+Keep your shots straight with the gyroscope level: a MIUI-style cross and bubble bar that turns green when the device is level, with optional auto-capture.<br><br>
+<b>🔍 QR & BARCODE SCANNER:</b><br>
+Scan QR codes and barcodes in a dedicated tab, then open or copy the result in one tap.<br><br>
+<b>✨ ENHANCEMENTS:</b><br>
+Use device HDR and Night modes when available, or the built-in multi-frame night fusion to reduce noise in low light.<br><br>
+<b>📐 QUALITY CONTROL:</b><br>
+Choose per-sensor photo resolutions, custom sizes, video qualities and frame rates.<br><br>
+<b>🚫 PRIVACY FIRST:</b><br>
+No ads, no tracking, no internet permission. Your photos stay yours.<br><br>
+Marc Camera is based on Fossify Camera, licensed under the GPL-3.0.

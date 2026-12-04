@@ -1,1 +1,1 @@
-Simple, private, open-source camera app for photos, videos and QR scanning
+A private, open-source camera with level indicator and QR/barcode scanner
