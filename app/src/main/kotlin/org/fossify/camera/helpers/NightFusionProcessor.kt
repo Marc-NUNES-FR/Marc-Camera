@@ -10,115 +10,131 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * Fuses a burst of JPEG frames into a single denoised bitmap by averaging
- * aligned frames. Frames are globally aligned using a coarse sum of absolute
- * differences on a quarter-resolution grayscale grid, then accumulated with
- * packed 10-bit channels (R | G << 10 | B << 20) which cannot overflow with
- * the small burst sizes used here.
+ * Fuses a burst of JPEG frames into a single denoised bitmap. Frames are
+ * globally aligned using a coarse sum of absolute differences on a
+ * quarter-resolution grayscale grid, then combined with a per-pixel per-channel
+ * median, which rejects the outliers caused by moving objects or slight
+ * misalignment (ghosting suppression).
  */
 object NightFusionProcessor {
 
     private const val ALIGNMENT_SCALE = 4
     private const val ALIGNMENT_SEARCH_RADIUS = 16
     private const val ALIGNMENT_GRID_STRIDE = 4
-    private const val CHANNEL_BITS = 10
-    private const val CHANNEL_MASK = (1 shl CHANNEL_BITS) - 1
     private const val COLOR_MASK = 0xFF
-    private const val RED_SHIFT = CHANNEL_BITS * 2
-    private const val GREEN_SHIFT = CHANNEL_BITS
+    private const val ALPHA_SHIFT = 24
     private const val RED_BYTE_SHIFT = 16
     private const val GREEN_BYTE_SHIFT = 8
-    private const val ALPHA_SHIFT = 24
     private const val EXIF_ROTATE_90 = 90f
     private const val EXIF_ROTATE_180 = 180f
     private const val EXIF_ROTATE_270 = 270f
 
     fun fuse(jpegs: List<ByteArray>, maxWorkingPixels: Int): Bitmap? {
-        val frames = jpegs.mapNotNull(::decodeUpright)
-        if (frames.size < MIN_FUSION_FRAMES) {
-            frames.forEach(Bitmap::recycle)
-            return null
-        }
+        val frameSet = decodeFrames(jpegs, maxWorkingPixels) ?: return null
+        val frames = frameSet.pixels
+        val width = frameSet.width
+        val height = frameSet.height
 
-        val width = frames.first().width
-        val height = frames.first().height
-        val scale = if (width.toLong() * height > maxWorkingPixels) {
-            sqrt(maxWorkingPixels.toDouble() / (width.toLong() * height))
-        } else {
-            1.0
-        }
-        val targetWidth = (width * scale).roundToInt().coerceAtLeast(1)
-        val targetHeight = (height * scale).roundToInt().coerceAtLeast(1)
-
-        val scaledFrames = frames.map { frame ->
-            val scaled = if (frame.width == targetWidth && frame.height == targetHeight) {
-                frame
-            } else {
-                Bitmap.createScaledBitmap(frame, targetWidth, targetHeight, true)
-                    .also { if (it != frame) frame.recycle() }
-            }
-            scaled
-        }
-
-        val sums = IntArray(targetWidth * targetHeight)
-        val pixels = IntArray(targetWidth * targetHeight)
-        val quarterWidth = (targetWidth + ALIGNMENT_SCALE - 1) / ALIGNMENT_SCALE
-        val quarterHeight = (targetHeight + ALIGNMENT_SCALE - 1) / ALIGNMENT_SCALE
+        val quarterWidth = (width + ALIGNMENT_SCALE - 1) / ALIGNMENT_SCALE
+        val quarterHeight = (height + ALIGNMENT_SCALE - 1) / ALIGNMENT_SCALE
         val baseGrid = IntArray(quarterWidth * quarterHeight)
+        fillGrid(frames.first(), width, baseGrid, quarterWidth, quarterHeight)
+
+        val offsets = mutableListOf(Offset(0, 0))
         val frameGrid = IntArray(quarterWidth * quarterHeight)
-        var fusedCount = 0
+        for (index in 1 until frames.size) {
+            fillGrid(frames[index], width, frameGrid, quarterWidth, quarterHeight)
+            offsets.add(estimateOffset(baseGrid, frameGrid, quarterWidth, quarterHeight))
+        }
 
-        for (frame in scaledFrames) {
-            frame.getPixels(pixels, 0, targetWidth, 0, 0, targetWidth, targetHeight)
-            if (fusedCount == 0) {
-                fillGrid(pixels, targetWidth, baseGrid, quarterWidth, quarterHeight)
-            } else {
-                fillGrid(pixels, targetWidth, frameGrid, quarterWidth, quarterHeight)
-                val offset = estimateOffset(baseGrid, frameGrid, quarterWidth, quarterHeight)
-                accumulate(sums, pixels, targetWidth, targetHeight, offset)
+        val frameCount = frames.size
+        val reds = IntArray(frameCount)
+        val greens = IntArray(frameCount)
+        val blues = IntArray(frameCount)
+        val output = IntArray(width * height)
+
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                for (frameIndex in frames.indices) {
+                    val offsetX = offsets[frameIndex].x
+                    val offsetY = offsets[frameIndex].y
+                    val sourceX = (x + offsetX).coerceIn(0, width - 1)
+                    val sourceY = (y + offsetY).coerceIn(0, height - 1)
+                    val pixel = frames[frameIndex][sourceY * width + sourceX]
+                    reds[frameIndex] = pixel shr RED_BYTE_SHIFT and COLOR_MASK
+                    greens[frameIndex] = pixel shr GREEN_BYTE_SHIFT and COLOR_MASK
+                    blues[frameIndex] = pixel and COLOR_MASK
+                }
+                val red = median(reds)
+                val green = median(greens)
+                val blue = median(blues)
+                output[y * width + x] = COLOR_MASK shl ALPHA_SHIFT or
+                    (red shl RED_BYTE_SHIFT) or (green shl GREEN_BYTE_SHIFT) or blue
             }
-            fusedCount++
-            frame.recycle()
         }
 
-        return buildResult(sums, fusedCount, targetWidth, targetHeight)
-    }
-
-    private fun buildResult(sums: IntArray, fusedCount: Int, width: Int, height: Int): Bitmap {
-        val output = IntArray(sums.size)
-        for (index in sums.indices) {
-            val sum = sums[index]
-            val red = (sum and CHANNEL_MASK) / fusedCount
-            val green = (sum shr GREEN_SHIFT and CHANNEL_MASK) / fusedCount
-            val blue = (sum shr RED_SHIFT and CHANNEL_MASK) / fusedCount
-            output[index] = COLOR_MASK shl ALPHA_SHIFT or
-                (red shl RED_BYTE_SHIFT) or (green shl GREEN_BYTE_SHIFT) or blue
-        }
         val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         result.setPixels(output, 0, width, 0, 0, width, height)
         return result
     }
 
-    private fun accumulate(
-        sums: IntArray,
-        pixels: IntArray,
-        width: Int,
-        height: Int,
-        offset: Offset,
-    ) {
-        for (y in 0 until height) {
-            val sourceY = (y + offset.y).coerceIn(0, height - 1)
-            var index = y * width
-            for (x in 0 until width) {
-                val sourceX = (x + offset.x).coerceIn(0, width - 1)
-                val pixel = pixels[sourceY * width + sourceX]
-                val red = pixel shr RED_BYTE_SHIFT and COLOR_MASK
-                val green = pixel shr GREEN_BYTE_SHIFT and COLOR_MASK
-                val blue = pixel and COLOR_MASK
-                sums[index] += red or (green shl GREEN_SHIFT) or (blue shl RED_SHIFT)
-                index++
+    /**
+     * Median of the collected values. For an even count the two middle values
+     * are averaged, so a two-frame fusion behaves like the previous mean.
+     */
+    private fun median(values: IntArray): Int {
+        for (i in 1 until values.size) {
+            val value = values[i]
+            var j = i - 1
+            while (j >= 0 && values[j] > value) {
+                values[j + 1] = values[j]
+                j--
             }
+            values[j + 1] = value
         }
+
+        val mid = values.size / 2
+        return if (values.size % 2 == 1) {
+            values[mid]
+        } else {
+            (values[mid - 1] + values[mid] + 1) shr 1
+        }
+    }
+
+    private fun decodeFrames(jpegs: List<ByteArray>, maxWorkingPixels: Int): FrameSet? {
+        var frames: MutableList<IntArray>? = null
+        var targetWidth = 0
+        var targetHeight = 0
+
+        for (jpeg in jpegs) {
+            val bitmap = decodeUpright(jpeg) ?: continue
+            if (frames == null) {
+                val scale = if (bitmap.width.toLong() * bitmap.height > maxWorkingPixels) {
+                    sqrt(maxWorkingPixels.toDouble() / (bitmap.width.toLong() * bitmap.height))
+                } else {
+                    1.0
+                }
+                targetWidth = (bitmap.width * scale).roundToInt().coerceAtLeast(1)
+                targetHeight = (bitmap.height * scale).roundToInt().coerceAtLeast(1)
+                frames = mutableListOf()
+            }
+
+            val scaled = if (bitmap.width == targetWidth && bitmap.height == targetHeight) {
+                bitmap
+            } else {
+                Bitmap.createScaledBitmap(bitmap, targetWidth, targetHeight, true)
+                    .also { if (it != bitmap) bitmap.recycle() }
+            }
+            val pixels = IntArray(targetWidth * targetHeight)
+            scaled.getPixels(pixels, 0, targetWidth, 0, 0, targetWidth, targetHeight)
+            scaled.recycle()
+            frames.add(pixels)
+        }
+
+        if (frames == null || frames.size < MIN_FUSION_FRAMES) {
+            return null
+        }
+        return FrameSet(frames, targetWidth, targetHeight)
     }
 
     private fun fillGrid(
@@ -212,4 +228,6 @@ object NightFusionProcessor {
     }
 
     private data class Offset(val x: Int, val y: Int)
+
+    private class FrameSet(val pixels: List<IntArray>, val width: Int, val height: Int)
 }
